@@ -72,6 +72,12 @@
     .buttonGroup { display: flex; gap: 8px; }
     .controlButton { width: 64px; height: 64px; padding: 0; border: none; border-bottom: 5px solid #537ba7; border-radius: 15px; background: #80b5ee; color: #172b45; font-size: 18px; font-weight: bold; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .controlButton:active { transform: translateY(3px); border-bottom-width: 2px; }
+    #weaponButton { background: #626872; border-bottom-color: #43474e; color: #fafafa; touch-action: manipulation; }
+    #weaponButton svg { width: 29px; height: 29px; vertical-align: middle; }
+    #weaponMenu { position: absolute; top: 10px; right: 10px; z-index: 6; display: grid; gap: 5px; }
+    #weaponMenu[hidden], #weaponMenu button[hidden] { display: none; }
+    #weaponMenu button { min-height: 36px; padding: 5px 10px; border: 1px solid #626872; border-radius: 8px; background: #f5f5f5; color: #243349; font-weight: bold; cursor: pointer; touch-action: manipulation; }
+    #weaponMenu button[aria-pressed="true"] { background: #626872; color: #fff; }
     #attackOneButton { border-bottom-color: #c28331; background: #ffd078; }
     #attackTwoButton { border-bottom-color: #c2673d; background: #ffa878; }
     #saveControls { margin: 16px auto 0; }
@@ -82,7 +88,7 @@
     #help { font-size: 14px; line-height: 1.7; }
     @media (max-width: 420px) {
       body { padding: 8px; }
-      .controlButton { width: 50px; height: 60px; font-size: 15px; }
+      .controlButton { width: clamp(38px, calc((100vw - 36px) / 6), 50px); height: 60px; font-size: 15px; }
       .buttonGroup,#controls { gap: 4px; }
     }
   </style>
@@ -99,6 +105,11 @@
       ❤️ 체력 <span id="heroHealthText">10</span>/<span id="heroMaxHealthText">10</span>
       <div id="heroHealthBar"><div id="heroHealthFill"></div></div>
       <button id="restartButton" hidden>다시 시작</button>
+    </div>
+    <div id="weaponMenu" role="group" aria-label="무기 선택" hidden>
+      <button type="button" data-weapon="none">없음</button>
+      <button type="button" data-weapon="branch" hidden>나뭇가지</button>
+      <button type="button" data-weapon="club" hidden>나무몽둥이</button>
     </div>
     <div id="message" role="status">슬라임 20마리를 모두 잡으면 레벨 2!</div>
     <div id="ground"></div>
@@ -122,6 +133,11 @@
       <button id="attackOneButton" class="controlButton">공격 1</button>
       <button id="attackTwoButton" class="controlButton">공격 2</button>
       <button id="jumpButton" class="controlButton">점프</button>
+      <button id="weaponButton" class="controlButton" type="button" aria-label="무기 선택" aria-expanded="false" aria-controls="weaponMenu">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+          <path d="M21 3h-5L7.5 11.5l5 5L21 8V3ZM6 12l6 6-1.5 1.5-2.2-2.2L4.6 21 3 19.4l3.7-3.7L4.5 13.5 6 12Z"/>
+        </svg>
+      </button>
     </div>
   </div>
   <div id="saveControls">
@@ -168,16 +184,50 @@
     const levelTwoImages = createLevelImages("level2");
     const levelThreeImages = createLevelImages("level3");
     const heroImages = [...levelOneImages, ...levelTwoImages, ...levelThreeImages];
-    let appearanceLevel = 1;
-    function applyLevelImages() {
-      const nextLevel = Math.min(level, 3);
-      if (appearanceLevel === nextLevel) return;
-      heroImages.forEach((image) => image.classList.remove("visible", "attackOne", "attackTwo"));
-      const images = nextLevel >= 3 ? levelThreeImages : nextLevel === 2 ? levelTwoImages : levelOneImages;
-      [heroIdle, heroWalk1, heroWalk2, heroJump, heroPunch, heroHit, heroDead] = images;
-      heroThrust = nextLevel >= 2 ? images[7] : heroIdle;
-      appearanceLevel = nextLevel;
-      showHeroImage(heroIdle);
+    const weapons = {
+      none: { minLevel: 1, images: levelOneImages },
+      branch: { minLevel: 2, images: levelTwoImages },
+      club: { minLevel: 3, images: levelThreeImages }
+    };
+    const weaponButton = get("weaponButton");
+    const weaponMenu = get("weaponMenu");
+    const weaponOptions = [...weaponMenu.querySelectorAll("[data-weapon]")];
+    let equippedWeapon = "none";
+
+    function isWeaponUnlocked(weapon, currentLevel) {
+      return Object.hasOwn(weapons, weapon) && currentLevel >= weapons[weapon].minLevel;
+    }
+
+    function setWeaponMenuOpen(open) {
+      weaponMenu.hidden = !open;
+      weaponButton.setAttribute("aria-expanded", String(open));
+    }
+
+    function updateWeaponMenu() {
+      for (const option of weaponOptions) {
+        const weapon = option.dataset.weapon;
+        option.hidden = !isWeaponUnlocked(weapon, level);
+        option.setAttribute("aria-pressed", String(weapon === equippedWeapon));
+      }
+    }
+
+    function equipWeapon(weapon) {
+      if (!isWeaponUnlocked(weapon, level)) return;
+      if (weapon !== equippedWeapon) {
+        heroThrust.classList.remove("attackOne");
+        heroPunch.classList.remove("attackTwo");
+        equippedWeapon = weapon;
+        const images = weapons[weapon].images;
+        [heroIdle, heroWalk1, heroWalk2, heroJump, heroPunch, heroHit, heroDead] = images;
+        heroThrust = images[7] ?? heroIdle;
+        // 진행 중인 공격의 타격 시점은 유지하고 새 무기의 모션을 표시한다.
+        if (gameTime < attackEndAt && heroHealthValue > 0) {
+          const image = currentAttackType === 1 ? heroThrust : heroPunch;
+          restartAnimation(image, currentAttackType === 1 ? "attackOne" : "attackTwo");
+        }
+        updateHeroAppearance(gameTime, false);
+      }
+      updateWeaponMenu();
     }
     const heroHealthText = get("heroHealthText");
     const heroHealthFill = get("heroHealthFill");
@@ -450,7 +500,7 @@
         heroInvincibleUntil = now + 1000;
         updateHeroHealth();
         spawnElapsed = 0;
-        applyLevelImages();
+        updateWeaponMenu();
         restartAnimation(hero, "levelUp");
         message.textContent = `🎉 레벨 ${level}이 되었어! 체력 모두 회복!`;
         // 자동 저장은 레벨업 순간에만 실행
@@ -472,11 +522,12 @@
           heroX + 22 < targetX + slimeWidth - 6 &&
           heroY + 8 - heroFootOffset < slimeHeight;
         if (!touching) continue;
-        heroHealthValue = Math.max(0, heroHealthValue - 1);
+        const damage = level >= 3 ? 2 : 1;
+        heroHealthValue = Math.max(0, heroHealthValue - damage);
         heroHurtUntil = now + 250;
         heroInvincibleUntil = now + 1000;
         clearAttack(); updateHeroHealth();
-        showDamageNumber(heroX + heroWidth / 2, groundHeight + heroY + 90, "-1", true);
+        showDamageNumber(heroX + heroWidth / 2, groundHeight + heroY + 90, `-${damage}`, true);
         if (heroHealthValue === 0) {
           clearInputs(); heroHurtUntil = 0; restartButton.hidden = false;
           slimes.forEach((item) => { item.moving = false; });
@@ -488,7 +539,6 @@
       }
     }
     function updateHeroAppearance(now, moving) {
-      applyLevelImages();
       const dead = heroHealthValue <= 0;
       const hurt = !dead && now < heroHurtUntil;
       const attacking = !dead && now < attackEndAt;
@@ -526,7 +576,8 @@
       nextAttackAt = 0; attackDirection = 1; currentAttackType = 1;
       slimes.forEach((slime) => slime.element.remove());
       slimes = []; spawnedCount = 0; defeatedCount = 0; spawnElapsed = 0; level = 1;
-      applyLevelImages();
+      equipWeapon("none");
+      setWeaponMenuOpen(false);
       gameTime = 0; previousTime = performance.now();
       effects.replaceChildren(); restartButton.hidden = true;
       spawnSlime(gameTime); updateProgress(); drawHero(gameTime);
@@ -547,7 +598,7 @@
       const maxSlimeX = Math.max(0, game.clientWidth - slimeWidth);
       const clampRatio = (value) => Math.max(0, Math.min(1, value));
       const data = {
-        version: 4, savedAt, level, heroHealthValue,
+        version: 4, savedAt, level, heroHealthValue, equippedWeapon,
         heroXRatio: clampRatio(heroX / Math.max(1, maxHeroX)),
         direction, spawnedCount, defeatedCount, spawnElapsed,
         slimes: slimes.map((slime) => ({
@@ -630,6 +681,8 @@
       level = data.version < 4 ? levelForExperience(data.defeatedCount) : data.level; spawnedCount = data.spawnedCount;
       defeatedCount = data.defeatedCount; spawnElapsed = Math.min(data.spawnElapsed, getSpawnInterval());
       heroMaxHealth = maxHealthForLevel(level);
+      equipWeapon(isWeaponUnlocked(data.equippedWeapon, level) ? data.equippedWeapon : "none");
+      setWeaponMenuOpen(false);
       restartButton.hidden = heroHealthValue > 0;
       updateHeroHealth(); updateProgress(); updateHeroAppearance(gameTime, false); drawHero(gameTime);
       if (heroHealthValue <= 0) {
@@ -664,12 +717,13 @@
       image.addEventListener("animationend", () => image.classList.remove("attackOne", "attackTwo"));
     });
     const gameKeys = ["ArrowLeft", "ArrowRight", "Space", "KeyZ", "KeyX"];
-    function isMenuButton(target) {
+    function isMenuButton(target, code) {
       return target === restartButton || target === get("saveButton") ||
-        target === get("loadButton") || target === get("newGameButton");
+        target === get("loadButton") || target === get("newGameButton") ||
+        (code === "Space" && (target === weaponButton || weaponOptions.includes(target)));
     }
     window.addEventListener("keydown", (event) => {
-      if (!gameKeys.includes(event.code) || isMenuButton(event.target)) return;
+      if (!gameKeys.includes(event.code) || isMenuButton(event.target, event.code)) return;
       event.preventDefault();
       if (heroHealthValue <= 0) return;
       keys.add(event.code);
@@ -681,7 +735,7 @@
     window.addEventListener("keyup", (event) => {
       if (!gameKeys.includes(event.code)) return;
       keys.delete(event.code);
-      if (!isMenuButton(event.target)) event.preventDefault();
+      if (!isMenuButton(event.target, event.code)) event.preventDefault();
     });
     [restartButton, get("saveButton"), get("loadButton"), get("newGameButton")].forEach((button) => {
       button.addEventListener("click", (event) => { if (event.detail > 0) button.blur(); });
@@ -704,6 +758,24 @@
       button.addEventListener("pointerdown", (event) => { event.preventDefault(); action(); });
       button.addEventListener("click", (event) => { if (event.detail === 0) action(); });
     }
+    weaponButton.addEventListener("click", (event) => {
+      setWeaponMenuOpen(weaponMenu.hidden);
+      if (event.detail > 0) weaponButton.blur();
+      else if (!weaponMenu.hidden) weaponOptions.find((option) => option.dataset.weapon === equippedWeapon).focus();
+    });
+    weaponOptions.forEach((option) => {
+      option.addEventListener("click", (event) => {
+        equipWeapon(option.dataset.weapon);
+        setWeaponMenuOpen(false);
+        if (event.detail === 0) weaponButton.focus();
+      });
+    });
+    weaponMenu.addEventListener("keydown", (event) => {
+      if (event.code === "Escape") {
+        setWeaponMenuOpen(false);
+        weaponButton.focus();
+      }
+    });
     connectMoveButton("leftButton", leftTouches);
     connectMoveButton("rightButton", rightTouches);
     connectActionButton("jumpButton", jump);
