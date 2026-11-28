@@ -110,6 +110,7 @@
       <button type="button" data-weapon="none">없음</button>
       <button type="button" data-weapon="branch" hidden>나뭇가지</button>
       <button type="button" data-weapon="club" hidden>나무몽둥이</button>
+      <button type="button" data-weapon="woodenSword" hidden>나무칼</button>
     </div>
     <div id="message" role="status">슬라임 20마리를 모두 잡으면 레벨 2!</div>
     <div id="ground"></div>
@@ -167,9 +168,9 @@
     heroIdle.classList.add("idleSprite");
     heroDead.classList.add("heroDeadSprite");
     const levelOneImages = [heroIdle, heroWalk1, heroWalk2, heroJump, heroPunch, heroHit, heroDead];
-    const levelTwoFiles = ["hero.png", "hero-walk1.png", "hero-walk2.png", "hero-jump.png", "hero-attack2.png", "hero-hit.png", "hero-dead.png", "hero-attack1.png"];
+    const heroSpriteFiles = ["hero.png", "hero-walk1.png", "hero-walk2.png", "hero-jump.png", "hero-attack2.png", "hero-hit.png", "hero-dead.png", "hero-attack1.png"];
     function createLevelImages(folder) {
-      return levelTwoFiles.map((file, index) => {
+      return heroSpriteFiles.map((file, index) => {
       const image = document.createElement("img");
       image.className = "heroImage";
       if (index === 0) image.classList.add("idleSprite");
@@ -183,11 +184,13 @@
     }
     const levelTwoImages = createLevelImages("level2");
     const levelThreeImages = createLevelImages("level3");
-    const heroImages = [...levelOneImages, ...levelTwoImages, ...levelThreeImages];
+    const levelFourImages = createLevelImages("level4");
+    const heroImages = [...levelOneImages, ...levelTwoImages, ...levelThreeImages, ...levelFourImages];
     const weapons = {
       none: { minLevel: 1, images: levelOneImages },
       branch: { minLevel: 2, images: levelTwoImages },
-      club: { minLevel: 3, images: levelThreeImages }
+      club: { minLevel: 3, images: levelThreeImages },
+      woodenSword: { minLevel: 4, images: levelFourImages, damage: 3 }
     };
     const weaponButton = get("weaponButton");
     const weaponMenu = get("weaponMenu");
@@ -243,8 +246,8 @@
     const jumpPower = 620;
     const gravity = 1700;
     let heroMaxHealth = 10;
-    const maxHealthForLevel = (value) => value >= 3 ? 12 : value >= 2 ? 11 : 10;
-    const levelForExperience = (value) => value >= 60 ? 4 : value >= 40 ? 3 : value >= 20 ? 2 : 1;
+    const maxHealthForLevel = (value) => Math.min(13, 9 + value);
+    const levelForExperience = (value) => Math.min(5, 1 + Math.floor(value / 20));
     let heroX = 30;
     let heroY = 0;
     let verticalSpeed = 0;
@@ -317,7 +320,7 @@
       ["experience", "defeated", "spawned"].forEach((id) => {
         get(`${id}Goal`).textContent = level === 1 ? "/20" : "";
       });
-      get("experienceGoal").textContent = level === 1 ? "/20" : level === 2 ? "/40" : level === 3 ? "/60" : "";
+      get("experienceGoal").textContent = level < 5 ? `/${level * 20}` : "";
       get("level").textContent = level;
       get("experience").textContent = defeatedCount;
       get("defeated").textContent = defeatedCount;
@@ -479,7 +482,7 @@
         const horizontalHit = attackRight >= targetX && attackLeft <= targetX + slimeWidth;
         if (!horizontalHit || !verticalHit) continue;
         hitCount++;
-        const damage = level >= 3 ? 2 : 1;
+        const damage = weapons[equippedWeapon].damage ?? (level >= 3 ? 2 : 1);
         slime.health = Math.max(0, slime.health - damage);
         showHitEffect(targetX + slimeWidth / 2, currentAttackType, damage);
         slime.knockback = attackDirection * settings.knockback;
@@ -493,6 +496,7 @@
       slimes = slimes.filter((slime) => slime.health > 0);
       const nextLevel = levelForExperience(defeatedCount);
       if (nextLevel > level) {
+        const unlockedSword = level < 4 && nextLevel >= 4;
         level = nextLevel;
         heroMaxHealth = maxHealthForLevel(level);
         heroHealthValue = heroMaxHealth;
@@ -500,7 +504,8 @@
         heroInvincibleUntil = now + 1000;
         updateHeroHealth();
         spawnElapsed = 0;
-        updateWeaponMenu();
+        if (unlockedSword) equipWeapon("woodenSword");
+        else updateWeaponMenu();
         restartAnimation(hero, "levelUp");
         message.textContent = `🎉 레벨 ${level}이 되었어! 체력 모두 회복!`;
         // 자동 저장은 레벨업 순간에만 실행
@@ -598,7 +603,7 @@
       const maxSlimeX = Math.max(0, game.clientWidth - slimeWidth);
       const clampRatio = (value) => Math.max(0, Math.min(1, value));
       const data = {
-        version: 4, savedAt, level, heroHealthValue, equippedWeapon,
+        version: 5, savedAt, level, heroHealthValue, equippedWeapon,
         heroXRatio: clampRatio(heroX / Math.max(1, maxHeroX)),
         direction, spawnedCount, defeatedCount, spawnElapsed,
         slimes: slimes.map((slime) => ({
@@ -618,9 +623,10 @@
     function isValidSave(data) {
       const integerBetween = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
       const numberBetween = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-      if (!data || ![1, 2, 3, 4].includes(data.version) ||
-          !numberBetween(data.savedAt, 0, 8640000000000000) ||
-          !integerBetween(data.level, 1, data.version < 3 ? 2 : data.version === 3 ? 3 : 4) ||
+      if (!data || ![1, 2, 3, 4, 5].includes(data.version)) return false;
+      const savedLevelCap = Math.max(2, data.version);
+      if (!numberBetween(data.savedAt, 0, 8640000000000000) ||
+          !integerBetween(data.level, 1, savedLevelCap) ||
           !integerBetween(data.heroHealthValue, 0, maxHealthForLevel(data.level)) ||
           !numberBetween(data.heroXRatio, 0, 1) ||
           ![1, -1].includes(data.direction) ||
@@ -631,7 +637,7 @@
       if (data.spawnedCount !== data.defeatedCount + data.slimes.length) return false;
       if (data.version < 3) {
         if ((data.level === 2) !== (data.defeatedCount >= maxSlimes)) return false;
-      } else if (data.level !== (data.version === 3 ? Math.min(3, levelForExperience(data.defeatedCount)) : levelForExperience(data.defeatedCount))) return false;
+      } else if (data.level !== (Math.min(savedLevelCap, levelForExperience(data.defeatedCount)))) return false;
       return data.slimes.every((slime) => slime &&
         numberBetween(slime.xRatio, 0, 1) &&
         integerBetween(slime.health, 1, data.version === 1 ? slimeMaxHealth : slime.maxHealth) &&
@@ -666,7 +672,7 @@
       heroInvincibleUntil = 1500;
       nextAttackAt = 0; attackDirection = direction; currentAttackType = 1;
       hero.classList.remove("hurt", "deadFallback", "levelUp");
-      level = data.version < 4 ? levelForExperience(data.defeatedCount) : data.level; spawnedCount = 0; defeatedCount = 0; spawnElapsed = 0;
+      level = levelForExperience(data.defeatedCount); spawnedCount = 0; defeatedCount = 0; spawnElapsed = 0;
       for (const savedSlime of data.slimes) {
         spawnSlime(gameTime);
         const slime = slimes[slimes.length - 1];
@@ -678,10 +684,12 @@
         slime.knockback = 0; slime.pauseUntil = 1500; slime.hurtUntil = 0; slime.moving = false;
         drawSlime(slime, gameTime);
       }
-      level = data.version < 4 ? levelForExperience(data.defeatedCount) : data.level; spawnedCount = data.spawnedCount;
+      spawnedCount = data.spawnedCount;
       defeatedCount = data.defeatedCount; spawnElapsed = Math.min(data.spawnElapsed, getSpawnInterval());
       heroMaxHealth = maxHealthForLevel(level);
-      equipWeapon(isWeaponUnlocked(data.equippedWeapon, level) ? data.equippedWeapon : "none");
+      if (level > data.level && heroHealthValue > 0) heroHealthValue = heroMaxHealth;
+      const savedWeapon = data.version < 5 && level >= 4 ? "woodenSword" : data.equippedWeapon;
+      equipWeapon(isWeaponUnlocked(savedWeapon, level) ? savedWeapon : "none");
       setWeaponMenuOpen(false);
       restartButton.hidden = heroHealthValue > 0;
       updateHeroHealth(); updateProgress(); updateHeroAppearance(gameTime, false); drawHero(gameTime);
