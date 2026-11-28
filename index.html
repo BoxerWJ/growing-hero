@@ -766,8 +766,7 @@
     weaponOptions.forEach((option) => {
       option.addEventListener("click", (event) => {
         equipWeapon(option.dataset.weapon);
-        setWeaponMenuOpen(false);
-        if (event.detail === 0) weaponButton.focus();
+        if (event.detail > 0) option.blur();
       });
     });
     weaponMenu.addEventListener("keydown", (event) => {
